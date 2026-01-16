@@ -1,0 +1,481 @@
+import React, { useState, useMemo } from 'react';
+import { Search, Filter, Plus, Settings, ChevronDown, ChevronRight, Check, X, Edit, Trash2, Eye, History, ArrowUpDown, ArrowUp, ArrowDown, RotateCcw, Save, ChevronLeft } from 'lucide-react';
+
+const initialRoles = [
+  { id: 1, name: 'Адміністратор', status: 'Активна', validUntil: '31.12.2025', createdAt: '01.01.2024', author: 'System' },
+  { id: 2, name: 'Compliance Manager', status: 'Активна', validUntil: '30.06.2025', createdAt: '15.02.2024', author: 'Admin' },
+  { id: 3, name: 'Аудитор', status: 'Деактивована', validUntil: '01.03.2024', createdAt: '10.03.2024', author: 'Admin' },
+  { id: 4, name: 'Аналітик', status: 'Активна', validUntil: 'Безстроково', createdAt: '20.04.2024', author: 'Admin' },
+  { id: 5, name: 'Менеджер ризиків', status: 'Активна', validUntil: '15.09.2025', createdAt: '05.05.2024', author: 'System' },
+];
+
+const standards = ['SWIFT', 'НБУ 95', 'ISO 27001', 'ISO 27002', 'PCI DSS'];
+const screens = ['Дашборд', 'Звіти', 'Налаштування', 'Користувачі'];
+
+const permissionGroups = [
+  { id: 'standards', name: 'Управління стандартами', actions: ['Вибрати все', 'Зареєструвати нову сутність', 'Переглянути інформацію', 'Редагувати сутність', 'Видалити сутність', 'Імпорт сутності', 'Елементи стандарту'] },
+  { id: 'requirements', name: 'Управління вимогами', actions: ['Вибрати все', 'Зареєструвати вимогу', 'Переглянути вимогу', 'Редагувати вимогу', 'Видалити вимогу', 'Статус'] },
+  { id: 'assets', name: 'Управління активами', actions: ['Вибрати все', 'Додати актив', 'Переглянути актив', 'Редагувати актив', 'Видалити актив'] },
+  { id: 'controls', name: 'Управління контролями', actions: ['Вибрати все', 'Додати контроль', 'Переглянути контроль', 'Редагувати контроль', 'Видалити контроль'] },
+  { id: 'reports', name: 'Управління звітами', actions: ['Вибрати все', 'Створити звіт', 'Переглянути звіт', 'Експорт звіту'] },
+];
+
+export default function RoleManagement() {
+  const [view, setView] = useState('list');
+  const [roles, setRoles] = useState(initialRoles);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showFilters, setShowFilters] = useState(false);
+  const [showColumnSettings, setShowColumnSettings] = useState(false);
+  const [filters, setFilters] = useState({ status: '', dateFrom: '', dateTo: '' });
+  const [sortConfig, setSortConfig] = useState({ key: null, direction: null });
+  const [columns, setColumns] = useState({ name: true, status: true, validUntil: true, createdAt: true });
+  const [selectedRole, setSelectedRole] = useState(null);
+  const [activeTab, setActiveTab] = useState('info');
+  const [expandedGroups, setExpandedGroups] = useState({});
+  const [selectedStandards, setSelectedStandards] = useState([]);
+  const [selectedScreens, setSelectedScreens] = useState([]);
+  const [permissions, setPermissions] = useState({});
+  const [newRole, setNewRole] = useState({ name: '', status: 'Активна', validUntil: '' });
+  const [errors, setErrors] = useState({});
+  const [notification, setNotification] = useState(null);
+  const [historyData] = useState([
+    { date: '10.01.2025 14:30', user: 'Admin', action: 'Створено роль' },
+    { date: '12.01.2025 09:15', user: 'Admin', action: 'Змінено права доступу' },
+    { date: '15.01.2025 16:45', user: 'System', action: 'Оновлено статус' },
+  ]);
+
+  const showNotification = (message, type = 'success') => {
+    setNotification({ message, type });
+    setTimeout(() => setNotification(null), 3000);
+  };
+
+  const filteredRoles = useMemo(() => {
+    let result = roles.filter(role => {
+      const matchesSearch = role.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        role.status.toLowerCase().includes(searchQuery.toLowerCase());
+      const matchesStatus = !filters.status || role.status === filters.status;
+      return matchesSearch && matchesStatus;
+    });
+    if (sortConfig.key) {
+      result.sort((a, b) => {
+        if (a[sortConfig.key] < b[sortConfig.key]) return sortConfig.direction === 'asc' ? -1 : 1;
+        if (a[sortConfig.key] > b[sortConfig.key]) return sortConfig.direction === 'asc' ? 1 : -1;
+        return 0;
+      });
+    }
+    return result;
+  }, [roles, searchQuery, filters, sortConfig]);
+
+  const handleSort = (key) => {
+    setSortConfig(prev => ({
+      key,
+      direction: prev.key === key && prev.direction === 'asc' ? 'desc' : 'asc'
+    }));
+  };
+
+  const toggleGroup = (groupId) => {
+    setExpandedGroups(prev => ({ ...prev, [groupId]: !prev[groupId] }));
+  };
+
+  const togglePermission = (groupId, action) => {
+    const key = `${groupId}-${action}`;
+    if (action === 'Вибрати все') {
+      const group = permissionGroups.find(g => g.id === groupId);
+      const allSelected = group.actions.every(a => permissions[`${groupId}-${a}`]);
+      const newPerms = { ...permissions };
+      group.actions.forEach(a => { newPerms[`${groupId}-${a}`] = !allSelected; });
+      setPermissions(newPerms);
+    } else {
+      setPermissions(prev => ({ ...prev, [key]: !prev[key] }));
+    }
+  };
+
+  const handleCreateRole = () => {
+    const newErrors = {};
+    if (!newRole.name.trim()) newErrors.name = "Назва ролі обов'язкова";
+    if (roles.some(r => r.name.toLowerCase() === newRole.name.toLowerCase())) newErrors.name = "Роль з такою назвою вже існує";
+    if (Object.keys(newErrors).length > 0) {
+      setErrors(newErrors);
+      return;
+    }
+    const role = {
+      id: Date.now(),
+      name: newRole.name,
+      status: newRole.status,
+      validUntil: newRole.validUntil || 'Безстроково',
+      createdAt: new Date().toLocaleDateString('uk-UA'),
+      author: 'Current User'
+    };
+    setRoles([...roles, role]);
+    showNotification('Роль успішно створено');
+    setView('list');
+    setNewRole({ name: '', status: 'Активна', validUntil: '' });
+    setErrors({});
+    setSelectedStandards([]);
+    setSelectedScreens([]);
+    setPermissions({});
+  };
+
+  const [deleteConfirm, setDeleteConfirm] = useState(null);
+
+  const handleDeleteRole = (id) => {
+    setDeleteConfirm(id);
+  };
+
+  const confirmDelete = () => {
+    if (deleteConfirm) {
+      setRoles(roles.filter(r => r.id !== deleteConfirm));
+      showNotification('Роль видалено');
+      if (selectedRole?.id === deleteConfirm) setView('list');
+      setDeleteConfirm(null);
+    }
+  };
+
+  const SortIcon = ({ column }) => {
+    if (sortConfig.key !== column) return <ArrowUpDown className="w-4 h-4 text-gray-400" />;
+    return sortConfig.direction === 'asc' ? <ArrowUp className="w-4 h-4 text-blue-600" /> : <ArrowDown className="w-4 h-4 text-blue-600" />;
+  };
+
+  // List View
+  if (view === 'list') {
+    return (
+      <div className="min-h-screen bg-gray-50 p-6">
+        {notification && (
+          <div className={`fixed top-4 right-4 px-4 py-2 rounded-lg shadow-lg z-50 ${notification.type === 'success' ? 'bg-green-500' : 'bg-red-500'} text-white`}>
+            {notification.message}
+          </div>
+        )}
+        {deleteConfirm && (
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+            <div className="bg-white rounded-xl p-6 max-w-md w-full mx-4 shadow-xl">
+              <h3 className="text-lg font-semibold text-gray-900 mb-2">Підтвердження видалення</h3>
+              <p className="text-gray-600 mb-6">Ви впевнені, що хочете видалити цю роль? Цю дію неможливо скасувати.</p>
+              <div className="flex justify-end gap-3">
+                <button onClick={() => setDeleteConfirm(null)} className="px-4 py-2 border rounded-lg hover:bg-gray-50 transition">Скасувати</button>
+                <button onClick={confirmDelete} className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition">Видалити</button>
+              </div>
+            </div>
+          </div>
+        )}
+        <div className="bg-white rounded-xl shadow-sm">
+          <div className="p-6 border-b">
+            <div className="flex items-center justify-between mb-4">
+              <h1 className="text-2xl font-bold text-gray-800">Ролі</h1>
+              <button onClick={() => setView('create')} className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition">
+                <Plus className="w-5 h-5" /> Додати роль
+              </button>
+            </div>
+            <div className="flex gap-4 flex-wrap">
+              <div className="relative flex-1 min-w-64">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+                <input type="text" placeholder="Пошук за назвою, статусом..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
+                  className="w-full pl-10 pr-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500" />
+              </div>
+              <button onClick={() => setShowFilters(!showFilters)} className={`flex items-center gap-2 px-4 py-2 border rounded-lg transition ${showFilters ? 'bg-blue-50 border-blue-500 text-blue-600' : 'hover:bg-gray-50'}`}>
+                <Filter className="w-5 h-5" /> Фільтри
+              </button>
+              <button onClick={() => setShowColumnSettings(!showColumnSettings)} className="flex items-center gap-2 px-4 py-2 border rounded-lg hover:bg-gray-50 transition">
+                <Settings className="w-5 h-5" /> Колонки
+              </button>
+            </div>
+            {showFilters && (
+              <div className="mt-4 p-4 bg-gray-50 rounded-lg flex gap-4 flex-wrap items-end">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Статус</label>
+                  <select value={filters.status} onChange={e => setFilters({...filters, status: e.target.value})} className="border rounded-lg px-3 py-2 min-w-40">
+                    <option value="">Усі</option>
+                    <option value="Активна">Активна</option>
+                    <option value="Деактивована">Деактивована</option>
+                  </select>
+                </div>
+                <button onClick={() => setFilters({ status: '', dateFrom: '', dateTo: '' })} className="flex items-center gap-2 px-4 py-2 text-gray-600 hover:text-gray-800">
+                  <RotateCcw className="w-4 h-4" /> Скинути
+                </button>
+              </div>
+            )}
+            {showColumnSettings && (
+              <div className="mt-4 p-4 bg-gray-50 rounded-lg">
+                <p className="text-sm font-medium text-gray-700 mb-2">Відображення колонок:</p>
+                <div className="flex gap-4 flex-wrap">
+                  {Object.entries({ name: 'Назва', status: 'Статус', validUntil: 'Термін дії', createdAt: 'Дата створення' }).map(([key, label]) => (
+                    <label key={key} className="flex items-center gap-2 cursor-pointer">
+                      <input type="checkbox" checked={columns[key]} onChange={() => setColumns({...columns, [key]: !columns[key]})} className="w-4 h-4 rounded text-blue-600" />
+                      <span className="text-sm">{label}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead className="bg-gray-50">
+                <tr>
+                  {columns.name && <th className="px-6 py-3 text-left cursor-pointer hover:bg-gray-100" onClick={() => handleSort('name')}>
+                    <div className="flex items-center gap-2 text-sm font-semibold text-gray-600">Назва ролі <SortIcon column="name" /></div>
+                  </th>}
+                  {columns.status && <th className="px-6 py-3 text-left cursor-pointer hover:bg-gray-100" onClick={() => handleSort('status')}>
+                    <div className="flex items-center gap-2 text-sm font-semibold text-gray-600">Статус <SortIcon column="status" /></div>
+                  </th>}
+                  {columns.validUntil && <th className="px-6 py-3 text-left cursor-pointer hover:bg-gray-100" onClick={() => handleSort('validUntil')}>
+                    <div className="flex items-center gap-2 text-sm font-semibold text-gray-600">Термін дії <SortIcon column="validUntil" /></div>
+                  </th>}
+                  {columns.createdAt && <th className="px-6 py-3 text-left cursor-pointer hover:bg-gray-100" onClick={() => handleSort('createdAt')}>
+                    <div className="flex items-center gap-2 text-sm font-semibold text-gray-600">Дата створення <SortIcon column="createdAt" /></div>
+                  </th>}
+                  <th className="px-6 py-3 text-right text-sm font-semibold text-gray-600">Дії</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {filteredRoles.length === 0 ? (
+                  <tr><td colSpan="5" className="px-6 py-12 text-center text-gray-500">Ролі не знайдено</td></tr>
+                ) : filteredRoles.map(role => (
+                  <tr key={role.id} className="hover:bg-gray-50 transition cursor-pointer" onClick={() => { setSelectedRole(role); setView('card'); }}>
+                    {columns.name && <td className="px-6 py-4 font-medium text-gray-900">{role.name}</td>}
+                    {columns.status && <td className="px-6 py-4">
+                      <span className={`px-3 py-1 rounded-full text-sm font-medium ${role.status === 'Активна' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>{role.status}</span>
+                    </td>}
+                    {columns.validUntil && <td className="px-6 py-4 text-gray-600">{role.validUntil}</td>}
+                    {columns.createdAt && <td className="px-6 py-4 text-gray-600">{role.createdAt}</td>}
+                    <td className="px-6 py-4 text-right" onClick={e => e.stopPropagation()}>
+                      <div className="flex justify-end gap-2">
+                        <button onClick={() => { setSelectedRole(role); setView('card'); }} className="p-2 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg"><Eye className="w-5 h-5" /></button>
+                        <button onClick={() => { setSelectedRole(role); setView('edit'); }} className="p-2 text-gray-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg"><Edit className="w-5 h-5" /></button>
+                        <button onClick={() => handleDeleteRole(role.id)} className="p-2 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded-lg"><Trash2 className="w-5 h-5" /></button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Create/Edit View
+  if (view === 'create' || view === 'edit') {
+    const isEdit = view === 'edit';
+    const roleData = isEdit ? selectedRole : newRole;
+    const setRoleData = isEdit ? (data) => setSelectedRole({...selectedRole, ...data}) : (data) => setNewRole({...newRole, ...data});
+    
+    return (
+      <div className="min-h-screen bg-gray-50">
+        {notification && (
+          <div className={`fixed top-4 right-4 px-4 py-2 rounded-lg shadow-lg z-50 ${notification.type === 'success' ? 'bg-green-500' : 'bg-red-500'} text-white`}>
+            {notification.message}
+          </div>
+        )}
+        <div className="bg-white border-b px-6 py-4 flex items-center justify-between">
+          <div className="flex items-center gap-4">
+            <button onClick={() => { setView('list'); setErrors({}); }} className="flex items-center gap-2 text-gray-600 hover:text-gray-800">
+              <ChevronLeft className="w-5 h-5" /> Назад
+            </button>
+            <h1 className="text-xl font-bold text-gray-800">{isEdit ? 'Редагування ролі' : 'Нова роль'}</h1>
+          </div>
+          <div className="flex items-center gap-4 text-sm text-gray-500">
+            <span>Останнє редагування: {new Date().toLocaleString('uk-UA')}</span>
+            <button className="p-2 hover:bg-gray-100 rounded-lg"><RotateCcw className="w-5 h-5" /></button>
+          </div>
+        </div>
+        <div className="flex">
+          <div className={`p-6 ${selectedStandards.length > 0 || selectedScreens.length > 0 ? 'w-1/2 border-r' : 'w-full max-w-4xl mx-auto'}`}>
+            <div className="bg-white rounded-xl shadow-sm p-6 mb-6">
+              <h2 className="text-lg font-semibold text-blue-800 mb-4">Основна інформація</h2>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Назва ролі *</label>
+                  <input type="text" value={roleData.name} onChange={e => { setRoleData({name: e.target.value}); setErrors({...errors, name: null}); }}
+                    className={`w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 ${errors.name ? 'border-red-500' : ''}`} placeholder="Введіть назву" />
+                  {errors.name && <p className="text-red-500 text-sm mt-1">{errors.name}</p>}
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Статус ролі *</label>
+                  <select value={roleData.status} onChange={e => setRoleData({status: e.target.value})} className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500">
+                    <option value="Активна">Активна</option>
+                    <option value="Деактивована">Деактивована</option>
+                  </select>
+                </div>
+                <div className="col-span-2">
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Термін дії ролі</label>
+                  <input type="date" value={roleData.validUntil} onChange={e => setRoleData({validUntil: e.target.value})}
+                    className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500" />
+                </div>
+              </div>
+            </div>
+            <div className="bg-white rounded-xl shadow-sm p-6">
+              <h2 className="text-lg font-semibold text-blue-800 mb-4">Права доступу</h2>
+              <div className="mb-4">
+                <div className="flex items-center gap-2 cursor-pointer mb-2" onClick={() => toggleGroup('standards-list')}>
+                  {expandedGroups['standards-list'] ? <ChevronDown className="w-5 h-5 text-blue-600" /> : <ChevronRight className="w-5 h-5 text-gray-400" />}
+                  <span className="font-medium">Стандарти</span>
+                </div>
+                {expandedGroups['standards-list'] && (
+                  <div className="ml-7 space-y-2">
+                    {standards.map(std => (
+                      <label key={std} className="flex items-center gap-2 cursor-pointer">
+                        <input type="checkbox" checked={selectedStandards.includes(std)} onChange={() => setSelectedStandards(prev => prev.includes(std) ? prev.filter(s => s !== std) : [...prev, std])}
+                          className="w-4 h-4 rounded text-blue-600" />
+                        <span className="text-sm">{std}</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div>
+                <div className="flex items-center gap-2 cursor-pointer mb-2" onClick={() => toggleGroup('screens-list')}>
+                  {expandedGroups['screens-list'] ? <ChevronDown className="w-5 h-5 text-blue-600" /> : <ChevronRight className="w-5 h-5 text-gray-400" />}
+                  <span className="font-medium">Функціональні екрани</span>
+                </div>
+                {expandedGroups['screens-list'] && (
+                  <div className="ml-7 space-y-2">
+                    {screens.map(scr => (
+                      <label key={scr} className="flex items-center gap-2 cursor-pointer">
+                        <input type="checkbox" checked={selectedScreens.includes(scr)} onChange={() => setSelectedScreens(prev => prev.includes(scr) ? prev.filter(s => s !== scr) : [...prev, scr])}
+                          className="w-4 h-4 rounded text-blue-600" />
+                        <span className="text-sm">{scr}</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="mt-6 flex gap-4">
+              <button onClick={isEdit ? () => { showNotification('Роль успішно оновлено'); setView('list'); } : handleCreateRole}
+                className="flex items-center gap-2 bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 transition">
+                <Save className="w-5 h-5" /> Зберегти
+              </button>
+              <button onClick={() => { setView('list'); setErrors({}); }} className="px-6 py-2 border rounded-lg hover:bg-gray-50 transition">Скасувати</button>
+            </div>
+          </div>
+          {(selectedStandards.length > 0 || selectedScreens.length > 0) && (
+            <div className="w-1/2 p-6 bg-gray-50">
+              <h2 className="text-lg font-semibold text-blue-800 mb-4">Налаштування доступу</h2>
+              {permissionGroups.map(group => (
+                <div key={group.id} className="mb-4 bg-white rounded-lg p-4">
+                  <div className="flex items-center gap-2 cursor-pointer" onClick={() => toggleGroup(group.id)}>
+                    {expandedGroups[group.id] ? <ChevronDown className="w-5 h-5 text-blue-600" /> : <ChevronRight className="w-5 h-5 text-gray-400" />}
+                    <span className="font-medium text-blue-700">{group.name}</span>
+                  </div>
+                  {expandedGroups[group.id] && (
+                    <div className="ml-7 mt-2 space-y-2">
+                      {group.actions.map(action => (
+                        <label key={action} className="flex items-center gap-2 cursor-pointer">
+                          <input type="checkbox" checked={permissions[`${group.id}-${action}`] || false} onChange={() => togglePermission(group.id, action)}
+                            className="w-4 h-4 rounded text-blue-600" />
+                          <span className={`text-sm ${action === 'Вибрати все' ? 'font-medium' : ''}`}>{action}</span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // Card View
+  if (view === 'card' && selectedRole) {
+    return (
+      <div className="min-h-screen bg-gray-50">
+        {notification && (
+          <div className={`fixed top-4 right-4 px-4 py-2 rounded-lg shadow-lg z-50 ${notification.type === 'success' ? 'bg-green-500' : 'bg-red-500'} text-white`}>
+            {notification.message}
+          </div>
+        )}
+        {deleteConfirm && (
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+            <div className="bg-white rounded-xl p-6 max-w-md w-full mx-4 shadow-xl">
+              <h3 className="text-lg font-semibold text-gray-900 mb-2">Підтвердження видалення</h3>
+              <p className="text-gray-600 mb-6">Ви впевнені, що хочете видалити цю роль? Цю дію неможливо скасувати.</p>
+              <div className="flex justify-end gap-3">
+                <button onClick={() => setDeleteConfirm(null)} className="px-4 py-2 border rounded-lg hover:bg-gray-50 transition">Скасувати</button>
+                <button onClick={confirmDelete} className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition">Видалити</button>
+              </div>
+            </div>
+          </div>
+        )}
+        <div className="bg-white border-b px-6 py-4 flex items-center justify-between">
+          <div className="flex items-center gap-4">
+            <button onClick={() => setView('list')} className="flex items-center gap-2 text-gray-600 hover:text-gray-800">
+              <ChevronLeft className="w-5 h-5" /> Назад
+            </button>
+            <h1 className="text-xl font-bold text-gray-800">{selectedRole.name}</h1>
+            <span className={`px-3 py-1 rounded-full text-sm font-medium ${selectedRole.status === 'Активна' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>{selectedRole.status}</span>
+          </div>
+          <div className="flex gap-2">
+            <button onClick={() => { setSelectedRole({...selectedRole, status: selectedRole.status === 'Активна' ? 'Деактивована' : 'Активна'}); showNotification('Статус змінено'); }}
+              className="px-4 py-2 border rounded-lg hover:bg-gray-50">{selectedRole.status === 'Активна' ? 'Деактивувати' : 'Активувати'}</button>
+            <button onClick={() => setView('edit')} className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700">
+              <Edit className="w-4 h-4" /> Редагувати
+            </button>
+            <button onClick={() => handleDeleteRole(selectedRole.id)} className="flex items-center gap-2 bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700">
+              <Trash2 className="w-4 h-4" /> Видалити
+            </button>
+          </div>
+        </div>
+        <div className="p-6">
+          <div className="flex gap-4 mb-6 border-b">
+            <button onClick={() => setActiveTab('info')} className={`px-4 py-2 font-medium transition ${activeTab === 'info' ? 'text-blue-600 border-b-2 border-blue-600' : 'text-gray-500 hover:text-gray-700'}`}>Інформація</button>
+            <button onClick={() => setActiveTab('history')} className={`flex items-center gap-2 px-4 py-2 font-medium transition ${activeTab === 'history' ? 'text-blue-600 border-b-2 border-blue-600' : 'text-gray-500 hover:text-gray-700'}`}>
+              <History className="w-4 h-4" /> Історія змін
+            </button>
+          </div>
+          {activeTab === 'info' && (
+            <div className="grid grid-cols-2 gap-6">
+              <div className="bg-white rounded-xl shadow-sm p-6">
+                <h2 className="text-lg font-semibold text-blue-800 mb-4">Основна інформація</h2>
+                <div className="space-y-4">
+                  <div><span className="text-sm text-gray-500">Назва ролі</span><p className="font-medium">{selectedRole.name}</p></div>
+                  <div><span className="text-sm text-gray-500">Статус</span><p><span className={`px-3 py-1 rounded-full text-sm font-medium ${selectedRole.status === 'Активна' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>{selectedRole.status}</span></p></div>
+                  <div><span className="text-sm text-gray-500">Термін дії</span><p className="font-medium">{selectedRole.validUntil}</p></div>
+                  <div><span className="text-sm text-gray-500">Дата створення</span><p className="font-medium">{selectedRole.createdAt}</p></div>
+                  <div><span className="text-sm text-gray-500">Автор</span><p className="font-medium">{selectedRole.author}</p></div>
+                </div>
+              </div>
+              <div className="bg-white rounded-xl shadow-sm p-6">
+                <h2 className="text-lg font-semibold text-blue-800 mb-4">Права доступу</h2>
+                <div className="relative mb-4">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                  <input type="text" placeholder="Пошук дозволів..." className="w-full pl-10 pr-4 py-2 border rounded-lg text-sm" />
+                </div>
+                {permissionGroups.slice(0, 3).map(group => (
+                  <div key={group.id} className="mb-3 border rounded-lg p-3">
+                    <div className="flex items-center gap-2 cursor-pointer" onClick={() => toggleGroup(`card-${group.id}`)}>
+                      {expandedGroups[`card-${group.id}`] ? <ChevronDown className="w-4 h-4 text-blue-600" /> : <ChevronRight className="w-4 h-4 text-gray-400" />}
+                      <span className="font-medium text-sm">{group.name}</span>
+                      <span className="ml-auto text-xs text-gray-500">3/5 дозволів</span>
+                    </div>
+                    {expandedGroups[`card-${group.id}`] && (
+                      <div className="ml-6 mt-2 space-y-1">
+                        {group.actions.slice(1, 4).map(action => (
+                          <div key={action} className="flex items-center gap-2 text-sm text-gray-600">
+                            <Check className="w-4 h-4 text-green-500" /> {action}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {activeTab === 'history' && (
+            <div className="bg-white rounded-xl shadow-sm p-6">
+              <h2 className="text-lg font-semibold text-blue-800 mb-4">Історія змін</h2>
+              <table className="w-full">
+                <thead className="bg-gray-50">
+                  <tr>
+                    <th className="px-4 py-3 text-left text-sm font-semibold text-gray-600">Дата</th>
+                    <th className="px-4 py-3 text-left text-sm font-semibold text-gray-600">Користувач</th>
+                    <th className="px-4 py-3 text-left text-sm font-semibold text-gray-600">Дія</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {historyData.map((item, idx) => (
+                    <tr key={idx} className="hover:bg-gray-50">
+                      <td className="px-4 py-3 text-sm text-gray-600">{item.date}</td>
